@@ -26,7 +26,7 @@
   <a href="/">‹ トップへ</a>
   <h1>SNS投稿メモ</h1>
   {% if sent %}
-    <p role="status">受け付けました。{{ kind == 'journal' ? 'コラムの下書き' : 'SNSの投稿案' }}ができるとLINEに届きます。</p>
+    <p role="status">受け付けました。投稿の下書きができるとLINEに届きます。</p>
     <a href="/sns-memo">次のメモを書く</a>
   {% else %}
     <p>店舗を選び、施術で工夫したことをひとこと書いてください。できた下書きはLINEで確認できます。</p>
@@ -42,13 +42,6 @@
               <span>{{ shop_name }}</span>
             </label>
           {% endfor %}
-        </div>
-      </fieldset>
-      <fieldset class="sns-menu">
-        <legend>何の下書きを作りますか？</legend>
-        <div class="sns-menu-options">
-          <label><input type="radio" name="kind" value="sns"{% if kind != 'journal' %} checked{% endif %}><span>SNS投稿案</span></label>
-          <label><input type="radio" name="kind" value="journal"{% if kind == 'journal' %} checked{% endif %}><span id="journal-label">{{ shop == 'リッチ' ? 'コラム「髪とカラーのお話」' : 'コラム' }}</span></label>
         </div>
       </fieldset>
       <label>お客様の髪のお悩み
@@ -73,9 +66,9 @@
       <label>ひとことメモ
         <textarea name="memo" rows="4" required maxlength="1000" placeholder="{{ shop == 'リッチ' ? '例：毛先の色に合わせて、伸びた根元だけを染めた' : '例：前髪のくせを見ながら、乾いた状態で長さを調整した' }}">{{ fields.memo|default('') }}</textarea>
       </label>
-      {% set image_supported = kind == 'journal' or shop == 'INO' %}
-      {% set image_ready = kind == 'journal' and shop == 'リッチ' ? images_available.journal : images_available.ino %}
-      <fieldset class="sns-menu" id="draft-image"{% if not image_supported %} hidden{% endif %}{% if not image_supported or not image_ready %} disabled{% endif %}>
+
+      {% set image_ready = shop == 'リッチ' ? images_available.journal : images_available.ino %}
+      <fieldset class="sns-menu" id="draft-image"{% if not image_ready %} disabled{% endif %}>
         <legend>見出し画像</legend>
         <div class="sns-menu-options">
           <label>
@@ -85,33 +78,24 @@
         </div>
         <p id="image-unavailable"{% if image_ready %} hidden{% endif %}>画像の自動生成は準備中です。</p>
       </fieldset>
-      <label id="sns-photo"{% if kind == 'journal' %} hidden{% endif %}>掲載できる写真（3MBまで）
-        <input type="file" name="photo" accept="image/jpeg,image/png,image/webp"{% if kind == 'journal' %} disabled{% endif %}>
+      <label id="sns-photo">掲載できる写真（3MBまで）
+        <input type="file" name="photo" accept="image/jpeg,image/png,image/webp">
       </label>
-      <button type="submit"{% if not can_send %} disabled{% endif %}>{{ kind == 'journal' ? 'コラムの下書きを作る' : '投稿案を作る' }}</button>
+      <button type="submit"{% if not can_send %} disabled{% endif %}>下書きを作る</button>
     </form>
     <script>
       const form = document.getElementById('sns-memo-form');
-      const journalLabel = document.getElementById('journal-label');
       const imageGroup = document.getElementById('draft-image');
       const imageUnavailable = document.getElementById('image-unavailable');
       const imagesAvailable = {
         journal: {{ images_available.journal ? 'true' : 'false' }},
         ino: {{ images_available.ino ? 'true' : 'false' }}
       };
-      const photoGroup = document.getElementById('sns-photo');
-      const submitButton = form.querySelector('button[type="submit"]');
       const syncShop = () => {
         const selectedShop = form.elements.shop.value;
-        journalLabel.textContent = selectedShop === 'リッチ' ? 'コラム「髪とカラーのお話」' : 'コラム';
-        const journal = form.elements.kind.value === 'journal';
-        const imageReady = journal && selectedShop === 'リッチ' ? imagesAvailable.journal : imagesAvailable.ino;
-        imageGroup.hidden = !journal && selectedShop !== 'INO';
-        imageGroup.disabled = imageGroup.hidden || !imageReady || (!journal && form.elements.photo.files.length > 0);
+        const imageReady = selectedShop === 'リッチ' ? imagesAvailable.journal : imagesAvailable.ino;
+        imageGroup.disabled = !imageReady || form.elements.photo.files.length > 0;
         imageUnavailable.hidden = imageReady;
-        photoGroup.hidden = journal;
-        form.elements.photo.disabled = journal;
-        submitButton.textContent = journal ? 'コラムの下書きを作る' : '投稿案を作る';
         form.elements.memo.placeholder = selectedShop === 'リッチ'
           ? '例：毛先の色に合わせて、伸びた根元だけを染めた'
           : '例：前髪のくせを見ながら、乾いた状態で長さを調整した';
@@ -124,7 +108,6 @@
         });
       };
       form.elements.shop.forEach(choice => choice.addEventListener('change', syncShop));
-      form.elements.kind.forEach(choice => choice.addEventListener('change', syncShop));
       form.elements.photo.addEventListener('change', syncShop);
       window.addEventListener('pageshow', syncShop);
       syncShop();

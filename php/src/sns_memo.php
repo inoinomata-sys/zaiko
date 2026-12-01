@@ -52,11 +52,8 @@ function h_sns_memo_submit(): void
     if (!is_string($shop) || !isset(SNS_MEMO_SHOPS[$shop])) {
         throw new HttpError(400, '店舗を選び直してください。');
     }
-    $kind = $_POST['kind'] ?? 'sns';
-    if (!in_array($kind, ['sns', 'journal'], true)) {
-        throw new HttpError(400, '作成する内容を選び直してください。');
-    }
-    $generate_image = ($kind === 'journal' || $shop === 'INO') && ($_POST['generate_image'] ?? '') === '1';
+    $kind = 'combined';
+    $generate_image = ($_POST['generate_image'] ?? '') === '1';
     $images_available = sns_memo_image_availability();
     $photo = $_FILES['photo'] ?? null;
     $has_photo = $photo && ($photo['error'] ?? null) !== UPLOAD_ERR_NO_FILE;
@@ -73,7 +70,7 @@ function h_sns_memo_submit(): void
         $error = 'ひとことメモと入力内容を確認してください。';
     }
 
-    if ($generate_image && !$images_available[$kind === 'journal' && $shop === 'リッチ' ? 'journal' : 'ino']) {
+    if ($generate_image && !$images_available[$shop === 'リッチ' ? 'journal' : 'ino']) {
         $error = '現在、画像の自動生成は利用できません。本文だけで下書きを作れます。';
     }
 
@@ -93,9 +90,6 @@ function h_sns_memo_submit(): void
         'memo' => implode("\n", $memo_parts),
         'menu' => implode('、', $menus),
     ];
-    if ($error === '' && $has_photo && $kind === 'journal') {
-        $error = 'コラムの写真は、下書きができてからWordPressで追加してください。';
-    }
     if ($error === '' && $has_photo) {
         if (($photo['error'] ?? null) !== UPLOAD_ERR_OK || !is_string($photo['tmp_name'] ?? null)
             || !is_uploaded_file($photo['tmp_name']) || $photo['size'] > 3 * 1024 * 1024) {
