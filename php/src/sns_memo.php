@@ -53,7 +53,7 @@ function h_sns_memo_submit(): void
         throw new HttpError(400, '店舗を選び直してください。');
     }
     $kind = $_POST['kind'] ?? 'sns';
-    if (!in_array($kind, ['sns', 'journal'], true) || ($kind === 'journal' && $shop !== 'リッチ')) {
+    if (!in_array($kind, ['sns', 'journal'], true)) {
         throw new HttpError(400, '作成する内容を選び直してください。');
     }
     $generate_image = ($kind === 'journal' || $shop === 'INO') && ($_POST['generate_image'] ?? '') === '1';
@@ -73,7 +73,7 @@ function h_sns_memo_submit(): void
         $error = 'ひとことメモと入力内容を確認してください。';
     }
 
-    if ($generate_image && !$images_available[$kind === 'journal' ? 'journal' : 'ino']) {
+    if ($generate_image && !$images_available[$kind === 'journal' && $shop === 'リッチ' ? 'journal' : 'ino']) {
         $error = '現在、画像の自動生成は利用できません。本文だけで下書きを作れます。';
     }
 

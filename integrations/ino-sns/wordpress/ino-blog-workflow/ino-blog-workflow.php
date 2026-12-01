@@ -167,14 +167,15 @@ final class Ino_Blog_Workflow {
             wp_send_json_error('店舗を選び直してください。', 400);
         }
         $kind = isset($_POST['kind']) ? self::input('kind') : 'sns';
-        if (!in_array($kind, ['sns', 'journal'], true) || ($kind === 'journal' && $shop !== 'リッチ')) {
+        if (!in_array($kind, ['sns', 'journal'], true)) {
             wp_send_json_error('作成する内容を選び直してください。', 400);
         }
-        if ($kind === 'journal' && empty(self::config()['rich_journal_key'])) {
+        if ($kind === 'journal' && $shop === 'リッチ' && empty(self::config()['rich_journal_key'])) {
             wp_send_json_error('コラムの接続設定が済んでいません。', 503);
         }
         $generate_image = ($kind === 'journal' || $shop === 'INO') && self::input('generate_image') === '1';
-        self::submit_to_make($kind === 'journal' ? 'rich-journal' : 'instagram', $shop, $generate_image);
+        $format = $kind === 'sns' ? 'instagram' : ($shop === 'INO' ? 'ino-journal' : 'rich-journal');
+        self::submit_to_make($format, $shop, $generate_image);
     }
 
     private static function submit_to_make($format = 'blog', $shop = 'INO', $generate_image = false) {
@@ -190,9 +191,9 @@ final class Ino_Blog_Workflow {
         }
 
         $memo = self::input('memo', true);
-        $image_prompt = $format === 'instagram' && $shop === 'INO' && $generate_image
+        $image_prompt = in_array($format, ['instagram', 'ino-journal'], true) && $shop === 'INO' && $generate_image
             ? self::ino_image_prompt($memo) : '';
-        if ($format === 'instagram' && $shop === 'INO' && $image_prompt === '') {
+        if (in_array($format, ['instagram', 'ino-journal'], true) && $shop === 'INO' && $image_prompt === '') {
             $generate_image = false;
         }
         $id = self::input('request_id');
@@ -213,6 +214,8 @@ final class Ino_Blog_Workflow {
 
         if ($format === 'instagram') {
             $memo = '店舗：' . $shop . "\n種類：SNS投稿案\n" . $memo;
+        } elseif ($format === 'ino-journal') {
+            $memo = "店舗：INO\n種類：ホームページのくせ毛コラム\n" . $memo;
         } elseif ($format === 'rich-journal') {
             $memo = "店舗：リッチ\n種類：髪とカラーのお話\n" . $memo;
         }
@@ -221,7 +224,7 @@ final class Ino_Blog_Workflow {
         if (is_wp_error($photo)) {
             wp_send_json_error($photo->get_error_message(), 400);
         }
-        if ($format === 'rich-journal' && $photo !== null) {
+        if (in_array($format, ['ino-journal', 'rich-journal'], true) && $photo !== null) {
             wp_send_json_error('コラムの写真は、下書きができてからWordPressで追加してください。', 400);
         }
 
@@ -372,7 +375,7 @@ final class Ino_Blog_Workflow {
             }
         }
         $image_prompt = $photo_record['image_prompt'] ?? get_post_meta($post->ID, '_ino_image_prompt', true);
-        $image_requested = $image_prompt !== '' && $instagram && $shop === 'INO' && !has_post_thumbnail($post->ID)
+        $image_requested = $image_prompt !== '' && $shop === 'INO' && !has_post_thumbnail($post->ID)
             && (($photo_record['generate_image'] ?? false) === true || get_post_meta($post->ID, '_ino_image_requested', true) === '1');
         if ($image_requested) {
             update_post_meta($post->ID, '_ino_image_prompt', $image_prompt);
