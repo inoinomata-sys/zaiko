@@ -2,7 +2,7 @@
 /**
  * Plugin Name: INO ブログ管理室
  * Description: 施術メモをMakeに送り、WordPressの下書きをLINEで承認します。
- * Version: 0.1.14
+ * Version: 0.1.15
  * Requires PHP: 7.4
  */
 
@@ -75,7 +75,7 @@ final class Ino_Blog_Workflow {
                 <?php wp_nonce_field('ino_sns_settings'); ?>
                 <input type="hidden" name="action" value="ino_sns_settings">
                 <table class="form-table">
-                    <?php foreach (['ig_publish_hook' => 'Instagram承認後のMake受信URL', 'sns_hook' => 'SNS用の受信URL', 'sns_image_hook' => 'AI画像付き投稿用の受信URL', 'sns_key' => 'SNS用の受信キー', 'staff_key' => '総合管理の接続キー', 'rich_journal_key' => 'リッチのコラム接続キー'] as $name => $label) : ?>
+                    <?php foreach (['ig_publish_hook' => 'Instagram承認後のMake受信URL', 'ig_publish_key' => 'Instagram公開用の受信キー', 'sns_hook' => 'SNS用の受信URL', 'sns_image_hook' => 'AI画像付き投稿用の受信URL', 'sns_key' => 'SNS用の受信キー', 'staff_key' => '総合管理の接続キー', 'rich_journal_key' => 'リッチのコラム接続キー'] as $name => $label) : ?>
                     <tr><th><label for="<?php echo esc_attr($name); ?>"><?php echo esc_html($label); ?></label></th><td><input class="regular-text" type="password" id="<?php echo esc_attr($name); ?>" name="<?php echo esc_attr($name); ?>" autocomplete="new-password" placeholder="<?php echo empty($config[$name]) ? '未設定' : '保存済み'; ?>"></td></tr>
                     <?php endforeach; ?>
                 </table>
@@ -119,6 +119,7 @@ final class Ino_Blog_Workflow {
         $values = array_filter([
             'sns_hook' => self::input('sns_hook'),
             'ig_publish_hook' => self::input('ig_publish_hook'),
+            'ig_publish_key' => self::input('ig_publish_key'),
             'sns_image_hook' => self::input('sns_image_hook'),
             'sns_key' => self::input('sns_key'),
             'staff_key' => self::input('staff_key'),
@@ -804,8 +805,12 @@ final class Ino_Blog_Workflow {
         if (is_wp_error($image)) {
             return $image;
         }
+        $publish_hook = $config['ig_publish_hook'] ?? '';
+        $publish_key = $config['ig_publish_key'] ?? (
+            $publish_hook === ($config['hook'] ?? '') ? ($config['key'] ?? '') : ($config['sns_key'] ?? '')
+        );
         if (!isset($accounts[$shop]) || !$image || !in_array(get_post_meta($post->ID, '_ino_blog_format', true), ['instagram', 'combined'], true)
-            || !self::valid_webhook($config['ig_publish_hook'] ?? '') || empty($config['sns_key'])) {
+            || !self::valid_webhook($publish_hook) || $publish_key === '') {
             return new WP_Error('ig_setup', 'Instagramの投稿先・写真・接続設定を確認してください。', ['status' => 409]);
         }
         $key = 'ino_ig_delivery_' . $request_id;
@@ -813,12 +818,15 @@ final class Ino_Blog_Workflow {
             return get_option($key) === 'accepted' ? true
                 : new WP_Error('ig_pending', 'Instagramへの送信状況を確認してください。', ['status' => 503]);
         }
-        $response = wp_safe_remote_post($config['ig_publish_hook'], [
-            'headers' => ['Content-Type' => 'application/json', 'x-make-apikey' => $config['sns_key']],
+        $response = wp_safe_remote_post($publish_hook, [
+            'headers' => ['Content-Type' => 'application/json', 'x-make-apikey' => $publish_key],
             'body' => wp_json_encode(['request_id' => $request_id, 'shop' => $shop, 'account' => $accounts[$shop],
                 'image_url' => $image, 'caption' => get_post_meta($post->ID, '_ino_blog_format', true) === 'combined' ? self::caption($post) : html_entity_decode(wp_strip_all_tags($post->post_content), ENT_QUOTES, 'UTF-8')]),
             'timeout' => 15, 'redirection' => 0,
         ]);
+        if (!is_wp_error($response) && in_array(wp_remote_retrieve_response_code($response), [401, 403], true)) {
+            delete_option($key);
+        }
         if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
             return new WP_Error('ig_delivery', 'Makeの受信履歴を確認してください。', ['status' => 502]);
         }
