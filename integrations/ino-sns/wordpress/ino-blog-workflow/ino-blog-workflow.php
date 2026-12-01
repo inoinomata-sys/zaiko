@@ -2,7 +2,7 @@
 /**
  * Plugin Name: INO ブログ管理室
  * Description: 施術メモをMakeに送り、WordPressの下書きをLINEで承認します。
- * Version: 0.1.16
+ * Version: 0.1.17
  * Requires PHP: 7.4
  */
 
@@ -793,12 +793,27 @@ final class Ino_Blog_Workflow {
     }
 
     private static function caption($post) {
+        $rich = get_post_meta($post->ID, '_ino_blog_shop', true) === 'リッチ';
+        $tags = $rich ? ['八尾市', 'カラー専門店リッチ'] : ['八尾市', 'くせ毛専門美容室INO'];
+        $topics = $rich ? ['白髪', 'リタッチ', '全体染め'] : ['前髪', 'くせ毛', '縮毛矯正'];
         $paragraphs = preg_split('~</p>|<br\s*/?>|\R~iu', $post->post_content, -1, PREG_SPLIT_NO_EMPTY);
+        $lines = [];
         foreach ($paragraphs as $paragraph) {
-            $text = trim(html_entity_decode(wp_strip_all_tags($paragraph), ENT_QUOTES, 'UTF-8'));
-            if ($text !== '') { return wp_html_excerpt($text, 500, '…'); }
+            $line = trim(html_entity_decode(wp_strip_all_tags($paragraph), ENT_QUOTES, 'UTF-8'));
+            if ($line !== '') { $lines[] = $line; }
         }
-        return $post->post_title;
+        $body = implode("\n\n", $lines);
+        if ($body === '') { $body = $post->post_title; }
+        foreach ($topics as $topic) {
+            if (strpos($body . $post->post_title, $topic) !== false) { $tags[] = $topic; }
+        }
+        $body = wp_html_excerpt(esc_html($body), 950, '…');
+        $body = html_entity_decode($body, ENT_QUOTES, 'UTF-8');
+        $footer = [];
+        foreach ($tags as $tag) {
+            if (strpos($body, '#' . $tag) === false) { $footer[] = '#' . $tag; }
+        }
+        return trim($body . "\n\n" . implode(' ', $footer));
     }
 
     private static function instagram_photo_url($post) {
