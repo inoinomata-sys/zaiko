@@ -2,7 +2,7 @@
 /**
  * Plugin Name: INO ブログ管理室
  * Description: 施術メモをMakeに送り、WordPressの下書きをLINEで承認します。
- * Version: 0.1.10
+ * Version: 0.1.11
  * Requires PHP: 7.4
  */
 
@@ -75,7 +75,7 @@ final class Ino_Blog_Workflow {
                 <?php wp_nonce_field('ino_sns_settings'); ?>
                 <input type="hidden" name="action" value="ino_sns_settings">
                 <table class="form-table">
-                    <?php foreach (['sns_hook' => 'SNS用の受信URL', 'sns_image_hook' => 'AI画像付き投稿用の受信URL', 'sns_key' => 'SNS用の受信キー', 'staff_key' => '総合管理の接続キー', 'rich_journal_key' => 'リッチのコラム接続キー'] as $name => $label) : ?>
+                    <?php foreach (['ig_publish_hook' => 'Instagram承認後のMake受信URL', 'sns_hook' => 'SNS用の受信URL', 'sns_image_hook' => 'AI画像付き投稿用の受信URL', 'sns_key' => 'SNS用の受信キー', 'staff_key' => '総合管理の接続キー', 'rich_journal_key' => 'リッチのコラム接続キー'] as $name => $label) : ?>
                     <tr><th><label for="<?php echo esc_attr($name); ?>"><?php echo esc_html($label); ?></label></th><td><input class="regular-text" type="password" id="<?php echo esc_attr($name); ?>" name="<?php echo esc_attr($name); ?>" autocomplete="new-password" placeholder="<?php echo empty($config[$name]) ? '未設定' : '保存済み'; ?>"></td></tr>
                     <?php endforeach; ?>
                 </table>
@@ -118,12 +118,14 @@ final class Ino_Blog_Workflow {
         check_admin_referer('ino_sns_settings');
         $values = array_filter([
             'sns_hook' => self::input('sns_hook'),
+            'ig_publish_hook' => self::input('ig_publish_hook'),
             'sns_image_hook' => self::input('sns_image_hook'),
             'sns_key' => self::input('sns_key'),
             'staff_key' => self::input('staff_key'),
             'rich_journal_key' => self::input('rich_journal_key'),
         ], static function ($value) { return $value !== ''; });
-        if ((isset($values['sns_hook']) && !self::valid_webhook($values['sns_hook']))
+        if ((isset($values['ig_publish_hook']) && !self::valid_webhook($values['ig_publish_hook']))
+            || (isset($values['sns_hook']) && !self::valid_webhook($values['sns_hook']))
             || (isset($values['sns_image_hook']) && !self::valid_webhook($values['sns_image_hook']))
             || (isset($values['sns_key']) && !preg_match('/\A[0-9a-f]{64}\z/D', $values['sns_key']))
             || (isset($values['rich_journal_key']) && !preg_match('/\A[0-9a-f]{64}\z/D', $values['rich_journal_key']))
@@ -165,14 +167,15 @@ final class Ino_Blog_Workflow {
             wp_send_json_error('店舗を選び直してください。', 400);
         }
         $kind = isset($_POST['kind']) ? self::input('kind') : 'sns';
-        if (!in_array($kind, ['sns', 'journal'], true) || ($kind === 'journal' && $shop !== 'リッチ')) {
+        if (!in_array($kind, ['sns', 'journal', 'combined'], true)) {
             wp_send_json_error('作成する内容を選び直してください。', 400);
         }
-        if ($kind === 'journal' && empty(self::config()['rich_journal_key'])) {
+        if ($kind !== 'sns' && $shop === 'リッチ' && empty(self::config()['rich_journal_key'])) {
             wp_send_json_error('コラムの接続設定が済んでいません。', 503);
         }
-        $generate_image = ($kind === 'journal' || $shop === 'INO') && self::input('generate_image') === '1';
-        self::submit_to_make($kind === 'journal' ? 'rich-journal' : 'instagram', $shop, $generate_image);
+        $generate_image = ($kind !== 'sns' || $shop === 'INO') && self::input('generate_image') === '1';
+        $format = $kind === 'sns' ? 'instagram' : ($shop === 'INO' ? 'ino-journal' : 'rich-journal');
+        self::submit_to_make($kind === 'combined' ? 'combined' : $format, $shop, $generate_image);
     }
 
     private static function submit_to_make($format = 'blog', $shop = 'INO', $generate_image = false) {
@@ -188,10 +191,15 @@ final class Ino_Blog_Workflow {
         }
 
         $memo = self::input('memo', true);
-        $image_prompt = $format === 'instagram' && $shop === 'INO' && $generate_image
+        $image_prompt = ($format === 'combined' || (in_array($format, ['instagram', 'ino-journal'], true) && $shop === 'INO')) && $generate_image
             ? self::ino_image_prompt($memo) : '';
-        if ($format === 'instagram' && $shop === 'INO' && $image_prompt === '') {
+        if (($format === 'combined' || (in_array($format, ['instagram', 'ino-journal'], true) && $shop === 'INO')) && $image_prompt === '') {
             $generate_image = false;
+        }
+        if ($format === 'combined' && $shop === 'リッチ' && self::input('generate_image') === '1') {
+            $generate_image = true;
+            $image_prompt = 'Editorial illustration for a Japanese hair color salon column. Illustrate the topic in this note: '
+                . wp_html_excerpt($memo, 180, '') . '. No client likeness, before-and-after results, logos or text.';
         }
         $id = self::input('request_id');
         if ($memo === '' || strlen($memo) > 6000 || !self::valid_uuid($id)) {
@@ -209,8 +217,12 @@ final class Ino_Blog_Workflow {
             $memo .= "\n髪のお悩み：" . wp_html_excerpt(implode('、', $concerns), 200, '');
         }
 
-        if ($format === 'instagram') {
+        if ($format === 'combined') {
+            $memo = '店舗：' . $shop . "\nホームページの短いコラムを作成。冒頭の段落は単独でも伝わるInstagram用紹介文にしてください。\n" . $memo;
+        } elseif ($format === 'instagram') {
             $memo = '店舗：' . $shop . "\n種類：SNS投稿案\n" . $memo;
+        } elseif ($format === 'ino-journal') {
+            $memo = "店舗：INO\n種類：ホームページのくせ毛コラム\n" . $memo;
         } elseif ($format === 'rich-journal') {
             $memo = "店舗：リッチ\n種類：髪とカラーのお話\n" . $memo;
         }
@@ -219,7 +231,7 @@ final class Ino_Blog_Workflow {
         if (is_wp_error($photo)) {
             wp_send_json_error($photo->get_error_message(), 400);
         }
-        if ($format === 'rich-journal' && $photo !== null) {
+        if (in_array($format, ['ino-journal', 'rich-journal'], true) && $photo !== null) {
             wp_send_json_error('コラムの写真は、下書きができてからWordPressで追加してください。', 400);
         }
 
@@ -348,6 +360,8 @@ final class Ino_Blog_Workflow {
         $instagram = $post
             ? get_post_meta($post->ID, '_ino_blog_format', true) === 'instagram'
             : ($photo_record['format'] ?? '') === 'instagram';
+        $combined = $post ? get_post_meta($post->ID, '_ino_blog_format', true) === 'combined'
+            : ($photo_record['format'] ?? '') === 'combined';
         $recorded_shop = $post ? get_post_meta($post->ID, '_ino_blog_shop', true) : ($photo_record['shop'] ?? 'INO');
         $shop = $recorded_shop === 'リッチ' ? 'リッチ' : 'INO';
         if (!$post) {
@@ -356,7 +370,7 @@ final class Ino_Blog_Workflow {
                 'post_content' => wp_kses_post($content),
                 'post_status' => 'draft',
                 'post_type' => 'post',
-                'meta_input' => [self::META => $id, '_ino_blog_format' => $instagram ? 'instagram' : 'blog', '_ino_blog_shop' => $shop],
+                'meta_input' => [self::META => $id, '_ino_blog_format' => $combined ? 'combined' : ($instagram ? 'instagram' : 'blog'), '_ino_blog_shop' => $shop],
             ]), true);
             if (is_wp_error($post_id)) {
                 return $post_id;
@@ -370,7 +384,7 @@ final class Ino_Blog_Workflow {
             }
         }
         $image_prompt = $photo_record['image_prompt'] ?? get_post_meta($post->ID, '_ino_image_prompt', true);
-        $image_requested = $image_prompt !== '' && $instagram && $shop === 'INO' && !has_post_thumbnail($post->ID)
+        $image_requested = $image_prompt !== '' && ($combined || $shop === 'INO') && !has_post_thumbnail($post->ID)
             && (($photo_record['generate_image'] ?? false) === true || get_post_meta($post->ID, '_ino_image_requested', true) === '1');
         if ($image_requested) {
             update_post_meta($post->ID, '_ino_image_prompt', $image_prompt);
@@ -380,8 +394,19 @@ final class Ino_Blog_Workflow {
         $preview = get_preview_post_link($post);
         $approval_data = ($shop === 'INO' ? 'ino_publish:' : 'ino_ok:') . $post->ID . ':' . $id;
         $label = $shop === 'INO' ? 'OK・ホームページに公開' : 'この投稿案でOK';
+        if ($instagram && ($image_requested || has_post_thumbnail($post->ID)) && self::valid_webhook(self::config()['ig_publish_hook'] ?? '')) {
+            $approval_data = 'ino_ig:' . $post->ID . ':' . $id;
+            $label = $shop === 'INO' ? 'OK・HPとInstagramに公開' : 'OK・Instagramに公開';
+        }
         $plain_title = html_entity_decode(wp_strip_all_tags($post->post_title), ENT_QUOTES, 'UTF-8');
         $plain_body = html_entity_decode(wp_strip_all_tags($post->post_content), ENT_QUOTES, 'UTF-8');
+        if ($combined) {
+            $with_image = $image_requested || has_post_thumbnail($post->ID);
+            $approval_data = ($with_image ? 'combined_image:' : 'combined_web:') . $post->ID . ':' . $id;
+            $label = $with_image ? 'OK・両方に公開' : 'OK・ホームページに公開';
+            $message = '【' . $shop . "｜ホームページ】\n" . $plain_title . "\n\n" . wp_html_excerpt($plain_body, 3000, '…')
+                . ($with_image ? "\n\n【Instagram】\n" . self::caption($post) : "\n\n今回はホームページのみ");
+        }
         return rest_ensure_response([
             'id' => $post->ID,
             'status' => $post->post_status,
@@ -393,9 +418,9 @@ final class Ino_Blog_Workflow {
             'image_request_id' => $image_requested ? $id : '',
             'image_prompt' => $image_requested ? $image_prompt : '',
             'messages' => [
-                ['type' => 'text', 'text' => ($instagram ? ('【' . $shop . "｜SNS投稿案】\n") : "【INO ブログ管理室｜ブログ下書き】\n")
+                ['type' => 'text', 'text' => $message ?? (($instagram ? ('【' . $shop . "｜SNS投稿案】\n") : "【INO ブログ管理室｜ブログ下書き】\n")
                     . ($instagram ? "\n" : wp_html_excerpt($plain_title, 150, '…') . "\n\n")
-                    . wp_html_excerpt($plain_body, 2000, '…')],
+                    . wp_html_excerpt($plain_body, 2000, '…'))],
                 [
                     'type' => 'template',
                     'altText' => $instagram ? $shop . ' SNS投稿案の確認' : 'INO ブログ下書きの確認',
@@ -635,7 +660,7 @@ final class Ino_Blog_Workflow {
                 }
                 continue;
             }
-            if (!preg_match('/\A(?:ino_ok|ino_publish):([1-9][0-9]{0,17}):([0-9a-f-]{36})\z/D', $data, $parts)) {
+            if (!preg_match('/\A(?:ino_ok|ino_publish|ino_ig|combined_web|combined_image):([1-9][0-9]{0,17}):([0-9a-f-]{36})\z/D', $data, $parts)) {
                 continue;
             }
             $post = get_post((int) $parts[1]);
@@ -643,12 +668,44 @@ final class Ino_Blog_Workflow {
                 || !self::valid_uuid($parts[2]) || get_post_meta($post->ID, self::META, true) !== $parts[2]) {
                 continue;
             }
+            $combined = strpos($data, 'combined_') === 0;
+            if ($combined && get_post_meta($post->ID, '_ino_blog_format', true) !== 'combined') {
+                continue;
+            }
+            $instagram = strpos($data, 'ino_ig:') === 0 || strpos($data, 'combined_image:') === 0;
+            if ($instagram) {
+                $result = self::send_approved_photo($post, $parts[2]);
+                if (is_wp_error($result)) {
+                    return $result;
+                }
+            }
             $record = ['approved_at' => gmdate('c'), 'source' => 'line'];
             $key = 'ino_blog_approved_' . $post->ID;
             if (!get_option($key, false) && !add_option($key, $record, '', false) && !get_option($key, false)) {
                 return new WP_Error('approval_write', '承認を記録できませんでした。', ['status' => 503]);
             }
-            if (strpos($data, 'ino_publish:') === 0 && get_post_meta($post->ID, '_ino_blog_shop', true) === 'INO') {
+            if ($combined && get_post_meta($post->ID, '_ino_blog_shop', true) === 'リッチ') {
+                $rich_id = (int) get_post_meta($post->ID, '_rich_combined_post', true);
+                if (!$rich_id) {
+                    $content = $post->post_content;
+                    $image = get_the_post_thumbnail_url($post, 'full');
+                    if ($image) {
+                        $content = '<figure><img src="' . esc_url($image) . '" alt=""></figure>' . $content;
+                    }
+                    $rich = self::rich_request('draft', ['request_id' => $parts[2], 'title' => $post->post_title, 'content' => $content]);
+                    if (is_wp_error($rich)) { return $rich; }
+                    $rich_id = (int) ($rich['id'] ?? 0);
+                    if (!$rich_id || !update_post_meta($post->ID, '_rich_combined_post', $rich_id)
+                        && (int) get_post_meta($post->ID, '_rich_combined_post', true) !== $rich_id) {
+                        return new WP_Error('rich_draft', 'リッチの記事番号を保存できませんでした。', ['status' => 503]);
+                    }
+                }
+                $published = self::rich_request('approve', ['post_id' => $rich_id, 'request_id' => $parts[2], 'publish' => true]);
+                if (is_wp_error($published) || ($published['status'] ?? '') !== 'publish') {
+                    return new WP_Error('rich_publication', 'リッチの公開状態を確認してください。', ['status' => 503]);
+                }
+            }
+            if (($combined || $instagram || strpos($data, 'ino_publish:') === 0) && get_post_meta($post->ID, '_ino_blog_shop', true) === 'INO') {
                 $result = wp_update_post(['ID' => $post->ID, 'post_status' => 'publish'], true);
                 if (is_wp_error($result) || get_post_status($post->ID) !== 'publish') {
                     return new WP_Error('publication_failed', '記事を公開できませんでした。', ['status' => 503]);
@@ -656,6 +713,80 @@ final class Ino_Blog_Workflow {
             }
         }
         return rest_ensure_response(['ok' => true]);
+    }
+
+    private static function caption($post) {
+        $paragraphs = preg_split('~</p>|<br\s*/?>|\R~iu', $post->post_content, -1, PREG_SPLIT_NO_EMPTY);
+        foreach ($paragraphs as $paragraph) {
+            $text = trim(html_entity_decode(wp_strip_all_tags($paragraph), ENT_QUOTES, 'UTF-8'));
+            if ($text !== '') { return wp_html_excerpt($text, 500, '…'); }
+        }
+        return $post->post_title;
+    }
+
+    private static function instagram_photo_url($post) {
+        $attachment = get_post_thumbnail_id($post);
+        $path = get_attached_file($attachment);
+        $url = wp_get_attachment_url($attachment);
+        if (!$path || !$url || !is_readable($path)) {
+            return new WP_Error('ig_photo', 'Instagramに掲載する写真を確認してください。');
+        }
+        $size = wp_getimagesize($path);
+        if (!$size || empty($size[1])) {
+            return new WP_Error('ig_photo_size', '写真のサイズを読み取れませんでした。');
+        }
+        $ratio = $size[0] / $size[1];
+        if ($size['mime'] === 'image/jpeg' && $ratio >= 0.8 && $ratio <= 1.91 && filesize($path) <= 8 * MB_IN_BYTES) {
+            return $url;
+        }
+        $editor = wp_get_image_editor($path);
+        if (is_wp_error($editor)) {
+            return $editor;
+        }
+        $width = min($size[0], (int) floor($size[1] * 1.91));
+        $height = min($size[1], (int) floor($size[0] / 0.8));
+        $scale = min(1, 1440 / $width);
+        $result = $editor->crop((int) floor(($size[0] - $width) / 2), (int) floor(($size[1] - $height) / 2),
+            $width, $height, (int) floor($width * $scale), (int) floor($height * $scale));
+        if (is_wp_error($result)) {
+            return $result;
+        }
+        $editor->set_quality(85);
+        $saved = $editor->save($editor->generate_filename('instagram', null, 'jpg'), 'image/jpeg');
+        if (is_wp_error($saved)) {
+            return $saved;
+        }
+        return trailingslashit(dirname($url)) . rawurlencode($saved['file']);
+    }
+
+    private static function send_approved_photo($post, $request_id) {
+        $config = self::config();
+        $shop = get_post_meta($post->ID, '_ino_blog_shop', true);
+        $accounts = ['INO' => 'ino_kusege_yao', 'リッチ' => 'richyao1359'];
+        $image = self::instagram_photo_url($post);
+        if (is_wp_error($image)) {
+            return $image;
+        }
+        if (!isset($accounts[$shop]) || !$image || !in_array(get_post_meta($post->ID, '_ino_blog_format', true), ['instagram', 'combined'], true)
+            || !self::valid_webhook($config['ig_publish_hook'] ?? '') || empty($config['sns_key'])) {
+            return new WP_Error('ig_setup', 'Instagramの投稿先・写真・接続設定を確認してください。', ['status' => 409]);
+        }
+        $key = 'ino_ig_delivery_' . $request_id;
+        if (!add_option($key, 'sending', '', false)) {
+            return get_option($key) === 'accepted' ? true
+                : new WP_Error('ig_pending', 'Instagramへの送信状況を確認してください。', ['status' => 503]);
+        }
+        $response = wp_safe_remote_post($config['ig_publish_hook'], [
+            'headers' => ['Content-Type' => 'application/json', 'x-make-apikey' => $config['sns_key']],
+            'body' => wp_json_encode(['request_id' => $request_id, 'shop' => $shop, 'account' => $accounts[$shop],
+                'image_url' => $image, 'caption' => get_post_meta($post->ID, '_ino_blog_format', true) === 'combined' ? self::caption($post) : html_entity_decode(wp_strip_all_tags($post->post_content), ENT_QUOTES, 'UTF-8')]),
+            'timeout' => 15, 'redirection' => 0,
+        ]);
+        if (is_wp_error($response) || wp_remote_retrieve_response_code($response) !== 200) {
+            return new WP_Error('ig_delivery', 'Makeの受信履歴を確認してください。', ['status' => 502]);
+        }
+        update_option($key, 'accepted', false);
+        return true;
     }
 
     public static function approval_box($post) {
