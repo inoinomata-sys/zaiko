@@ -724,11 +724,49 @@ final class Ino_Blog_Workflow {
         return $post->post_title;
     }
 
+    private static function instagram_photo_url($post) {
+        $attachment = get_post_thumbnail_id($post);
+        $path = get_attached_file($attachment);
+        $url = wp_get_attachment_url($attachment);
+        if (!$path || !$url || !is_readable($path)) {
+            return new WP_Error('ig_photo', 'Instagramに掲載する写真を確認してください。');
+        }
+        $size = wp_getimagesize($path);
+        if (!$size || empty($size[1])) {
+            return new WP_Error('ig_photo_size', '写真のサイズを読み取れませんでした。');
+        }
+        $ratio = $size[0] / $size[1];
+        if ($size['mime'] === 'image/jpeg' && $ratio >= 0.8 && $ratio <= 1.91 && filesize($path) <= 8 * MB_IN_BYTES) {
+            return $url;
+        }
+        $editor = wp_get_image_editor($path);
+        if (is_wp_error($editor)) {
+            return $editor;
+        }
+        $width = min($size[0], (int) floor($size[1] * 1.91));
+        $height = min($size[1], (int) floor($size[0] / 0.8));
+        $scale = min(1, 1440 / $width);
+        $result = $editor->crop((int) floor(($size[0] - $width) / 2), (int) floor(($size[1] - $height) / 2),
+            $width, $height, (int) floor($width * $scale), (int) floor($height * $scale));
+        if (is_wp_error($result)) {
+            return $result;
+        }
+        $editor->set_quality(85);
+        $saved = $editor->save($editor->generate_filename('instagram', null, 'jpg'), 'image/jpeg');
+        if (is_wp_error($saved)) {
+            return $saved;
+        }
+        return trailingslashit(dirname($url)) . rawurlencode($saved['file']);
+    }
+
     private static function send_approved_photo($post, $request_id) {
         $config = self::config();
         $shop = get_post_meta($post->ID, '_ino_blog_shop', true);
         $accounts = ['INO' => 'ino_kusege_yao', 'リッチ' => 'richyao1359'];
-        $image = get_the_post_thumbnail_url($post, 'full');
+        $image = self::instagram_photo_url($post);
+        if (is_wp_error($image)) {
+            return $image;
+        }
         if (!isset($accounts[$shop]) || !$image || !in_array(get_post_meta($post->ID, '_ino_blog_format', true), ['instagram', 'combined'], true)
             || !self::valid_webhook($config['ig_publish_hook'] ?? '') || empty($config['sns_key'])) {
             return new WP_Error('ig_setup', 'Instagramの投稿先・写真・接続設定を確認してください。', ['status' => 409]);
