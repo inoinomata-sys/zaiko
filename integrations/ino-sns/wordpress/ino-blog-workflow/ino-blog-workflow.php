@@ -2,7 +2,7 @@
 /**
  * Plugin Name: INO ブログ管理室
  * Description: 施術メモをMakeに送り、WordPressの下書きをLINEで承認します。
- * Version: 0.1.12
+ * Version: 0.1.13
  * Requires PHP: 7.4
  */
 
@@ -517,7 +517,7 @@ final class Ino_Blog_Workflow {
         }
         $post = get_queried_object();
         if (!$post instanceof WP_Post || $post->post_status !== 'draft'
-            || get_post_meta($post->ID, '_ino_blog_format', true) !== 'instagram') {
+            || !in_array(get_post_meta($post->ID, '_ino_blog_format', true), ['instagram', 'combined'], true)) {
             return;
         }
         if (!current_user_can('edit_post', $post->ID)) {
