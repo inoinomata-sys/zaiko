@@ -2,7 +2,7 @@
 /**
  * Plugin Name: INO ブログ管理室
  * Description: 施術メモをMakeに送り、WordPressの下書きをLINEで承認します。
- * Version: 0.1.11
+ * Version: 0.1.12
  * Requires PHP: 7.4
  */
 
@@ -401,6 +401,29 @@ final class Ino_Blog_Workflow {
         $plain_title = html_entity_decode(wp_strip_all_tags($post->post_title), ENT_QUOTES, 'UTF-8');
         $plain_body = html_entity_decode(wp_strip_all_tags($post->post_content), ENT_QUOTES, 'UTF-8');
         if ($combined) {
+            if ($shop === 'リッチ') {
+                $rich_content = $post->post_content;
+                $image = get_the_post_thumbnail_url($post, 'full');
+                if ($image) {
+                    $rich_content = '<figure><img src="' . esc_url($image) . '" alt=""></figure>' . $rich_content;
+                }
+                $response = self::save_rich_draft($id, $post->post_title, $rich_content, $image_requested);
+                if (is_wp_error($response)) {
+                    return $response;
+                }
+                $rich = $response->get_data();
+                if ($image_requested && empty($rich['image_token'])) {
+                    return new WP_Error('rich_image_disabled', 'リッチの見出し画像の設定を確認してください。', ['status' => 503]);
+                }
+                update_post_meta($post->ID, '_rich_combined_post', $rich['id']);
+                if ((int) get_post_meta($post->ID, '_rich_combined_post', true) !== $rich['id']) {
+                    return new WP_Error('rich_draft', 'リッチの記事番号を保存できませんでした。', ['status' => 503]);
+                }
+                if ($image_requested) {
+                    update_post_meta($post->ID, '_rich_image_token', $rich['image_token']);
+                }
+                $preview = $rich['preview_url'];
+            }
             $with_image = $image_requested || has_post_thumbnail($post->ID);
             $approval_data = ($with_image ? 'combined_image:' : 'combined_web:') . $post->ID . ':' . $id;
             $label = $with_image ? 'OK・両方に公開' : 'OK・ホームページに公開';
@@ -588,6 +611,17 @@ final class Ino_Blog_Workflow {
         try {
             if (get_post_status($post_id) !== 'draft') {
                 return new WP_Error('ino_image_not_draft', '対象の記事は下書きではありません。', ['status' => 409]);
+            }
+            $rich_id = (int) get_post_meta($post_id, '_rich_combined_post', true);
+            if ($rich_id && !has_post_thumbnail($post_id)) {
+                $result = self::rich_request('image', [
+                    'post_id' => $rich_id,
+                    'image_token' => get_post_meta($post_id, '_rich_image_token', true),
+                    'image_base64' => $data,
+                ]);
+                if (is_wp_error($result)) {
+                    return $result;
+                }
             }
             if (has_post_thumbnail($post_id)) {
                 return rest_ensure_response(['ok' => true]);
