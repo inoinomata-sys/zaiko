@@ -26,10 +26,10 @@
   <a href="/">‹ トップへ</a>
   <h1>SNS投稿メモ</h1>
   {% if sent %}
-    <p role="status">メモを受け付けました。代表がLINEで下書きを確認します。</p>
+    <p role="status">メモを受け付けました。管理者がLINEで下書きを確認します。</p>
     <a href="/sns-memo">次のメモを書く</a>
   {% else %}
-    <p>店舗を選び、施術で工夫したことをひとこと書いてください。メモを送ると、代表がLINEで下書きを確認します。</p>
+    <p>店舗を選び、施術で工夫したことをひとこと書いてください。メモを送ると、管理者がLINEで下書きを確認します。</p>
     {% if error %}<p role="alert">{{ error }}</p>{% endif %}
     <form method="post" enctype="multipart/form-data" id="sns-memo-form">
       <input type="hidden" name="request_id" value="{{ request_id|default('') }}">
