@@ -2,7 +2,7 @@
 /**
  * Plugin Name: INO ブログ管理室
  * Description: 施術メモをMakeに送り、WordPressの下書きをLINEで承認します。
- * Version: 0.1.13
+ * Version: 0.1.14
  * Requires PHP: 7.4
  */
 
@@ -577,7 +577,10 @@ final class Ino_Blog_Workflow {
                     . ' Focus on this action. Neutral background. No client portrait, result photo, clippings, lettering or logos.';
             }
         }
-        return '';
+        return 'Create a simple editorial illustration about the hair concern described in this note: '
+            . wp_html_excerpt($memo, 220, '') . '. Illustrate the concern, respecting the location and weather mentioned. '
+            . 'Show hair attached to a person. Do not invent a treatment, a result, a client likeness or a before-and-after. '
+            . 'No detached hair, clippings, text or logos.';
     }
 
     public static function save_draft_image(WP_REST_Request $request) {
