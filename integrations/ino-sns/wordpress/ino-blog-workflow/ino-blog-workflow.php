@@ -2,7 +2,7 @@
 /**
  * Plugin Name: INO ブログ管理室
  * Description: 施術メモをMakeに送り、WordPressの下書きをLINEで承認します。
- * Version: 0.1.15
+ * Version: 0.1.16
  * Requires PHP: 7.4
  */
 
@@ -21,6 +21,7 @@ final class Ino_Blog_Workflow {
         add_action('admin_post_ino_blog_staff_submit', [self::class, 'staff_submit']);
         add_action('admin_post_ino_blog_settings', [self::class, 'save_settings']);
         add_action('admin_post_ino_sns_settings', [self::class, 'save_sns_settings']);
+        add_action('admin_post_ino_recover_photo', [self::class, 'recover_photo']);
         add_action('rest_api_init', [self::class, 'routes']);
         add_action('template_redirect', [self::class, 'show_sns_preview'], 0);
     }
@@ -46,6 +47,7 @@ final class Ino_Blog_Workflow {
     }
 
     public static function menu() {
+        add_management_page('Instagram再送', 'Instagram再送', 'manage_options', 'ino-photo-recovery', [self::class, 'recovery_form']);
         add_options_page('INO ブログ管理室', 'INO ブログ管理室', 'manage_options', 'ino-blog-workflow', [self::class, 'settings']);
     }
 
@@ -711,46 +713,83 @@ final class Ino_Blog_Workflow {
                 continue;
             }
             $instagram = strpos($data, 'ino_ig:') === 0 || strpos($data, 'combined_image:') === 0;
-            if ($instagram) {
-                $result = self::send_approved_photo($post, $parts[2]);
-                if (is_wp_error($result)) {
-                    return $result;
-                }
-            }
-            $record = ['approved_at' => gmdate('c'), 'source' => 'line'];
-            $key = 'ino_blog_approved_' . $post->ID;
-            if (!get_option($key, false) && !add_option($key, $record, '', false) && !get_option($key, false)) {
-                return new WP_Error('approval_write', '承認を記録できませんでした。', ['status' => 503]);
-            }
-            if ($combined && get_post_meta($post->ID, '_ino_blog_shop', true) === 'リッチ') {
-                $rich_id = (int) get_post_meta($post->ID, '_rich_combined_post', true);
-                if (!$rich_id) {
-                    $content = $post->post_content;
-                    $image = get_the_post_thumbnail_url($post, 'full');
-                    if ($image) {
-                        $content = '<figure><img src="' . esc_url($image) . '" alt=""></figure>' . $content;
-                    }
-                    $rich = self::rich_request('draft', ['request_id' => $parts[2], 'title' => $post->post_title, 'content' => $content]);
-                    if (is_wp_error($rich)) { return $rich; }
-                    $rich_id = (int) ($rich['id'] ?? 0);
-                    if (!$rich_id || !update_post_meta($post->ID, '_rich_combined_post', $rich_id)
-                        && (int) get_post_meta($post->ID, '_rich_combined_post', true) !== $rich_id) {
-                        return new WP_Error('rich_draft', 'リッチの記事番号を保存できませんでした。', ['status' => 503]);
-                    }
-                }
-                $published = self::rich_request('approve', ['post_id' => $rich_id, 'request_id' => $parts[2], 'publish' => true]);
-                if (is_wp_error($published) || ($published['status'] ?? '') !== 'publish') {
-                    return new WP_Error('rich_publication', 'リッチの公開状態を確認してください。', ['status' => 503]);
-                }
-            }
-            if (($combined || $instagram || strpos($data, 'ino_publish:') === 0) && get_post_meta($post->ID, '_ino_blog_shop', true) === 'INO') {
-                $result = wp_update_post(['ID' => $post->ID, 'post_status' => 'publish'], true);
-                if (is_wp_error($result) || get_post_status($post->ID) !== 'publish') {
-                    return new WP_Error('publication_failed', '記事を公開できませんでした。', ['status' => 503]);
-                }
-            }
+            $outcome = self::finish_approval($post, $parts[2], $combined, $instagram, strpos($data, 'ino_publish:') === 0);
+            if (is_wp_error($outcome)) { return $outcome; }
         }
         return rest_ensure_response(['ok' => true]);
+    }
+
+    private static function finish_approval($post, $request_id, $combined, $instagram, $publish, $recovery = false) {
+        if ($instagram) {
+            $result = self::send_approved_photo($post, $request_id, $recovery);
+            if (is_wp_error($result)) {
+                return $result;
+            }
+        }
+        $record = ['approved_at' => gmdate('c'), 'source' => 'line'];
+        $key = 'ino_blog_approved_' . $post->ID;
+        if (!get_option($key, false) && !add_option($key, $record, '', false) && !get_option($key, false)) {
+            return new WP_Error('approval_write', '承認を記録できませんでした。', ['status' => 503]);
+        }
+        if ($combined && get_post_meta($post->ID, '_ino_blog_shop', true) === 'リッチ') {
+            $rich_id = (int) get_post_meta($post->ID, '_rich_combined_post', true);
+            if (!$rich_id) {
+                $content = $post->post_content;
+                $image = get_the_post_thumbnail_url($post, 'full');
+                if ($image) {
+                    $content = '<figure><img src="' . esc_url($image) . '" alt=""></figure>' . $content;
+                }
+                $rich = self::rich_request('draft', ['request_id' => $request_id, 'title' => $post->post_title, 'content' => $content]);
+                if (is_wp_error($rich)) { return $rich; }
+                $rich_id = (int) ($rich['id'] ?? 0);
+                if (!$rich_id || !update_post_meta($post->ID, '_rich_combined_post', $rich_id)
+                    && (int) get_post_meta($post->ID, '_rich_combined_post', true) !== $rich_id) {
+                    return new WP_Error('rich_draft', 'リッチの記事番号を保存できませんでした。', ['status' => 503]);
+                }
+            }
+            $published = self::rich_request('approve', ['post_id' => $rich_id, 'request_id' => $request_id, 'publish' => true]);
+            if (is_wp_error($published) || ($published['status'] ?? '') !== 'publish') {
+                return new WP_Error('rich_publication', 'リッチの公開状態を確認してください。', ['status' => 503]);
+            }
+        }
+        if (($combined || $instagram || $publish) && get_post_meta($post->ID, '_ino_blog_shop', true) === 'INO') {
+            $result = wp_update_post(['ID' => $post->ID, 'post_status' => 'publish'], true);
+            if (is_wp_error($result) || get_post_status($post->ID) !== 'publish') {
+                return new WP_Error('publication_failed', '記事を公開できませんでした。', ['status' => 503]);
+            }
+        }
+        return true;
+    }
+
+    public static function recovery_form() {
+        ?>
+        <div class="wrap"><h1>Instagram再送</h1>
+        <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+        <?php wp_nonce_field('ino_recover_photo'); ?>
+        <input type="hidden" name="action" value="ino_recover_photo">
+        <p><label>記事番号 <input name="post_id" type="number" min="1" required></label></p>
+        <p><label>Makeの受付番号 <input name="request_id" required></label></p>
+        <p><label><input type="checkbox" name="rejected" value="yes" required>LINEで承認済みで、Makeの認証エラー後に投稿がないことを確認しました</label></p>
+        <?php submit_button('承認済みの記事を再送'); ?>
+        </form></div>
+        <?php
+    }
+
+    public static function recover_photo() {
+        if (!current_user_can('manage_options')) { wp_die('管理者権限が必要です。', '', ['response' => 403]); }
+        check_admin_referer('ino_recover_photo');
+        $post = get_post(absint(self::input('post_id')));
+        $id = self::input('request_id');
+        if (!$post || $post->post_type !== 'post' || $post->post_status !== 'draft'
+            || !self::valid_uuid($id) || get_post_meta($post->ID, self::META, true) !== $id
+            || get_post_meta($post->ID, '_ino_blog_format', true) !== 'combined'
+            || get_option('ino_ig_delivery_' . $id) !== 'sending' || self::input('rejected') !== 'yes') {
+            wp_die('承認済みの記事と認証エラーの受付番号を確認してください。');
+        }
+        $result = self::finish_approval($post, $id, true, true, true, true);
+        if (is_wp_error($result)) { wp_die(esc_html($result->get_error_message())); }
+        wp_safe_redirect(get_edit_post_link($post->ID, 'raw'));
+        exit;
     }
 
     private static function caption($post) {
@@ -797,7 +836,7 @@ final class Ino_Blog_Workflow {
         return trailingslashit(dirname($url)) . rawurlencode($saved['file']);
     }
 
-    private static function send_approved_photo($post, $request_id) {
+    private static function send_approved_photo($post, $request_id, $recovery = false) {
         $config = self::config();
         $shop = get_post_meta($post->ID, '_ino_blog_shop', true);
         $accounts = ['INO' => 'ino_kusege_yao', 'リッチ' => 'richyao1359'];
@@ -814,7 +853,11 @@ final class Ino_Blog_Workflow {
             return new WP_Error('ig_setup', 'Instagramの投稿先・写真・接続設定を確認してください。', ['status' => 409]);
         }
         $key = 'ino_ig_delivery_' . $request_id;
-        if (!add_option($key, 'sending', '', false)) {
+        if ($recovery) {
+            if (!add_option('ino_ig_recovery_' . $request_id, gmdate('c'), '', false)) {
+                return new WP_Error('already_retried', 'この受付番号は再送済みです。');
+            }
+        } elseif (!add_option($key, 'sending', '', false)) {
             return get_option($key) === 'accepted' ? true
                 : new WP_Error('ig_pending', 'Instagramへの送信状況を確認してください。', ['status' => 503]);
         }
