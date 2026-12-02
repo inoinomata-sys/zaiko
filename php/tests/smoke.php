@@ -635,6 +635,12 @@ foreach (['曜日登録テスト','曜日未選択テスト'] as $testStaffName)
     $testStaffId = (int)db_val("SELECT id FROM shift_staff WHERE name='{$testStaffName}'");
     http('POST', "/settings/staff/{$testStaffId}/toggle", null, ['is_active' => '0']);
 }
+$snsForm = page_ok('/sns-memo', 'テスト太郎');
+ok(str_contains($snsForm, 'テスト花子') && !str_contains($snsForm, '曜日未選択テスト'), 'SNS投稿者は両店舗の有効な勤務スタッフから選べる');
+foreach (['https://ino-vifare.com/', 'https://rich-color.life/', 'https://www.instagram.com/ino_kusege_yao/', 'https://www.instagram.com/richyao1359/'] as $site) {
+    ok(str_contains($snsForm, 'href="' . $site . '"'), 'SNSメモから店舗の公開先を開ける ' . $site);
+}
+page_ok('/sns-memo/history', '受付履歴');
 page_ok('/settings/staff', 'テスト太郎');
 $sid = (int)db_val("SELECT id FROM shift_staff WHERE name='テスト太郎'");
 $m = date('Y-m');

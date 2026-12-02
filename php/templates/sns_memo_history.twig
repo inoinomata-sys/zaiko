@@ -1,0 +1,18 @@
+{% extends 'base.twig' %}
+{% block title %}SNS投稿メモの受付履歴{% endblock %}
+{% block content %}
+<section style="max-width: 36rem; margin: 24px auto; padding: 0 12px; overflow-wrap: anywhere">
+  <a href="/sns-memo">‹ SNS投稿メモへ</a>
+  <h1>受付履歴</h1>
+  {% for entry in entries %}
+    <article style="padding: 14px 0; border-bottom: 1px solid var(--border)">
+      <p>{{ entry.submitted_at }} ・ {{ entry.accepted_at ? '受付済み' : '受付未確認' }}</p>
+      <strong>{{ entry.shop }} ・ {{ entry.staff_name }}</strong>
+      <p style="white-space: pre-line">{{ entry.memo }}</p>
+    </article>
+  {% else %}
+    <p>受付履歴はまだありません。</p>
+  {% endfor %}
+  {% if more %}<a href="?before={{ (entries|last).id }}">以前のメモを見る ›</a>{% endif %}
+</section>
+{% endblock %}

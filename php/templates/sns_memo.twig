@@ -8,6 +8,10 @@
 .sns-memo input[type=text], .sns-memo input[type=file], .sns-memo textarea, .sns-memo button {
   width: 100%; min-width: 0; max-width: 100%; font-size: 16px; padding: 10px;
 }
+.sns-memo select { width: 100%; min-height: 44px; font-size: 16px; }
+.sns-sites { margin: 20px 0; }
+.sns-sites p { display: flex; gap: 0.8em; align-items: center; flex-wrap: wrap; }
+.sns-sites a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: underline; }
 .sns-memo textarea { resize: vertical; }
 .sns-memo button { min-height: 48px; }
 .sns-menu { min-width: 0; border: 0; }
@@ -25,6 +29,11 @@
 <section class="sns-memo">
   <a href="/">‹ トップへ</a>
   <h1>SNS投稿メモ</h1>
+  <p><a href="/sns-memo/history">受付履歴・投稿者を見る ›</a></p>
+  <div class="sns-sites">
+    <p><strong>INO</strong> <a href="https://ino-vifare.com/" target="_blank" rel="noopener">ホームページ</a> <a href="https://www.instagram.com/ino_kusege_yao/" target="_blank" rel="noopener">Instagram</a></p>
+    <p><strong>リッチ</strong> <a href="https://rich-color.life/" target="_blank" rel="noopener">ホームページ</a> <a href="https://www.instagram.com/richyao1359/" target="_blank" rel="noopener">Instagram</a></p>
+  </div>
   {% if sent %}
     <p role="status">メモを受け付けました。管理者がLINEで下書きを確認します。</p>
     <a href="/sns-memo">次のメモを書く</a>
@@ -44,6 +53,14 @@
           {% endfor %}
         </div>
       </fieldset>
+      <label>投稿者
+        <select name="staff_id" required>
+          <option value="">自分の名前を選んでください</option>
+          {% for person in staff %}
+            <option value="{{ person.id }}"{% if person.id == staff_id|default(0) %} selected{% endif %}>{{ person.name }}（{{ person.home_store }}）</option>
+          {% endfor %}
+        </select>
+      </label>
       <label>お客様の髪のお悩み
         <input type="text" name="concern" maxlength="100" placeholder="{{ shop == 'リッチ' ? '根元の白髪が気になる' : '雨の日に前髪がうねる' }}" value="{{ fields.concern|default('') }}">
       </label>

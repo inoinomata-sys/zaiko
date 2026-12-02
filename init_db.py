@@ -16,6 +16,17 @@ EXCEL_PATH = os.path.expanduser(
 )
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS sns_memo_submissions (
+        id BIGSERIAL PRIMARY KEY,
+        request_id CHAR(36) NOT NULL UNIQUE,
+        shop VARCHAR(10) NOT NULL,
+        staff_id INT NOT NULL,
+        staff_name VARCHAR(40) NOT NULL,
+        memo TEXT NOT NULL,
+        submitted_at TIMESTAMP NOT NULL,
+        accepted_at TIMESTAMP NULL
+    );
+
 CREATE TABLE IF NOT EXISTS customer_order_history (id SERIAL PRIMARY KEY, order_id INTEGER NOT NULL, action VARCHAR(100) NOT NULL, before_state TEXT NOT NULL, after_state TEXT NOT NULL, created_at TIMESTAMP NOT NULL, undone_at TIMESTAMP);
 
 DO $$ BEGIN
