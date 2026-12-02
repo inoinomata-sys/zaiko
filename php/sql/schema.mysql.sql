@@ -188,3 +188,14 @@ CREATE TABLE IF NOT EXISTS web_order_sites (
 ) DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS customer_order_history (id INT AUTO_INCREMENT PRIMARY KEY, order_id INT NOT NULL, action VARCHAR(100) NOT NULL, before_state MEDIUMTEXT NOT NULL, after_state MEDIUMTEXT NOT NULL, created_at DATETIME NOT NULL, undone_at DATETIME NULL, KEY coi_history_order(order_id,id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS sns_memo_submissions (
+        id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        request_id CHAR(36) NOT NULL UNIQUE,
+        shop VARCHAR(10) NOT NULL,
+        staff_id INT NOT NULL,
+        staff_name VARCHAR(40) NOT NULL,
+        memo TEXT NOT NULL,
+        submitted_at DATETIME NOT NULL,
+        accepted_at DATETIME NULL
+    ) DEFAULT CHARSET=utf8mb4;

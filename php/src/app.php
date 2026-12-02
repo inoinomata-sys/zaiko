@@ -77,6 +77,7 @@ function routes(): array
     return [
         ['GET', '/', 'h_menu'],
         ['GET', '/sns-memo', 'h_sns_memo'],
+        ['GET', '/sns-memo/history', 'h_sns_memo_history'],
         ['POST', '/sns-memo', 'h_sns_memo_submit'],
         ['GET', '/stock', 'h_inventory'],
         ['POST', '/api/stock', 'h_api_stock'],
