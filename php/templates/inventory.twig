@@ -114,7 +114,6 @@
           {% else %}<span class="tag tag-ok">確認 {{ p.checked_at|jst }}</span>{% endif %}
         </span>
         <span class="changed-cell">{% if p.changed_at %}最終更新 {{ p.changed_at|jst }}{% endif %}</span>
-        {% if p.ordered_qty %}<span class="ordered">{{ p.ordered_at|md }}発注分 {{ p.ordered_qty|n }} を含む</span>{% endif %}
       </div>
     </div>
     <div class="stepper">
